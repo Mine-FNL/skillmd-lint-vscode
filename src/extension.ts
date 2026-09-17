@@ -1,0 +1,130 @@
+/**
+ * skillmd-lint VS Code extension — entry point.
+ *
+ * Activates on any markdown file open. Restricts work to SKILL.md files.
+ */
+
+import * as vscode from "vscode";
+import { lintFile, Linter } from "./linter";
+import { applySafeFixes } from "./fixer";
+import { StatusBar } from "./statusBar";
+
+const SKILL_FILENAME = "SKILL.md";
+
+export function activate(context: vscode.ExtensionContext): void {
+  const statusBar = new StatusBar();
+  const linter = new Linter(context);
+  context.subscriptions.push(statusBar);
+
+  const refreshIfSkill = async (doc: vscode.TextDocument | undefined): Promise<void> => {
+    if (!doc || !isSkillFile(doc)) {
+      return;
+    }
+    const result = await lintFile(linter, doc);
+    linter.publishDiagnostics(doc.uri, result.diagnostics);
+    statusBar.update(result.diagnostics);
+  };
+
+  // Lint on open
+  if (vscode.window.activeTextEditor) {
+    void refreshIfSkill(vscode.window.activeTextEditor.document);
+  }
+
+  // Lint on save
+  context.subscriptions.push(
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      void refreshIfSkill(doc);
+    })
+  );
+
+  // Lint on change (debounced) for SKILL.md only
+  let changeTimer: NodeJS.Timeout | undefined;
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (!isSkillFile(e.document)) {
+        return;
+      }
+      if (changeTimer) {
+        clearTimeout(changeTimer);
+      }
+      changeTimer = setTimeout(() => {
+        void refreshIfSkill(e.document);
+      }, 400);
+    })
+  );
+
+  // Editor switch
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      void refreshIfSkill(editor?.document);
+    })
+  );
+
+  // Close diagnostics when file closes
+  context.subscriptions.push(
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      linter.clearDiagnostics(doc.uri);
+      statusBar.update([]);
+    })
+  );
+
+  // Commands
+  context.subscriptions.push(
+    vscode.commands.registerCommand("skillmd-lint.lintWorkspace", async () => {
+      const files = await vscode.workspace.findFiles("**/SKILL.md");
+      if (files.length === 0) {
+        void vscode.window.showInformationMessage("No SKILL.md files found in workspace.");
+        return;
+      }
+      let totalDiagnostics: vscode.Diagnostic[] = [];
+      for (const uri of files) {
+        const doc = await vscode.workspace.openTextDocument(uri);
+        const result = await lintFile(linter, doc);
+        linter.publishDiagnostics(uri, result.diagnostics);
+        totalDiagnostics = totalDiagnostics.concat(result.diagnostics);
+      }
+      statusBar.update(totalDiagnostics);
+      void vscode.window.showInformationMessage(
+        `skillmd-lint: scanned ${files.length} file(s); ${totalDiagnostics.length} finding(s).`
+      );
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("skillmd-lint.fix", async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor || !isSkillFile(editor.document)) {
+        void vscode.window.showWarningMessage("skillmd-lint.fix: open a SKILL.md file first.");
+        return;
+      }
+      const before = editor.document.getText();
+      const after = applySafeFixes(before);
+      if (before === after) {
+        void vscode.window.showInformationMessage("skillmd-lint: nothing to fix.");
+        return;
+      }
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(editor.document.uri, new vscode.Range(0, 0, editor.document.lineCount, 0), after);
+      await vscode.workspace.applyEdit(edit);
+      void vscode.window.showInformationMessage("skillmd-lint: applied safe fixes.");
+    })
+  );
+}
+
+export function deactivate(): void {
+  // VS Code disposes subscriptions automatically.
+}
+
+export function isSkillFile(doc: vscode.TextDocument): boolean {
+  if (doc.languageId !== "markdown") {
+    return false;
+  }
+  const fsPath = doc.uri?.fsPath;
+  if (
+    typeof fsPath === "string" &&
+    (fsPath.endsWith(`/${SKILL_FILENAME}`) || fsPath.endsWith(`\\${SKILL_FILENAME}`))
+  ) {
+    return true;
+  }
+  return doc.fileName?.endsWith(SKILL_FILENAME) === true;
+}

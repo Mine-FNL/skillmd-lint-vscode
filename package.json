@@ -1,0 +1,100 @@
+{
+  "name": "skillmd-lint",
+  "displayName": "skillmd-lint",
+  "description": "VS Code extension: live skillmd-lint diagnostics on SKILL.md files",
+  "version": "0.1.0",
+  "publisher": "Mine-FNL",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Mine-FNL/skillmd-lint-vscode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Mine-FNL/skillmd-lint-vscode/issues"
+  },
+  "homepage": "https://github.com/Mine-FNL/skillmd-lint-vscode#readme",
+  "engines": {
+    "vscode": "^1.85.0",
+    "node": ">=18"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "skillmd",
+    "lint",
+    "markdown",
+    "SKILL.md",
+    "agent"
+  ],
+  "main": "dist/extension.js",
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "skillmd-lint",
+      "properties": {
+        "skillmd-lint.path": {
+          "type": "string",
+          "default": "skillmd-lint",
+          "description": "Path to the skillmd-lint executable."
+        },
+        "skillmd-lint.strict": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable strict mode when running skillmd-lint."
+        },
+        "skillmd-lint.schema": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable JSON Schema validation in skillmd-lint."
+        },
+        "skillmd-lint.version": {
+          "type": "string",
+          "default": "1.1.0",
+          "description": "Pinned skillmd-lint version (informational; enforced by the CLI)."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "skillmd-lint.lintWorkspace",
+        "title": "skillmd-lint: Lint Workspace",
+        "category": "skillmd-lint"
+      },
+      {
+        "command": "skillmd-lint.fix",
+        "title": "skillmd-lint: Apply Safe Fixes",
+        "category": "skillmd-lint"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "node esbuild.config.mjs",
+    "watch": "node esbuild.config.mjs --watch",
+    "lint": "eslint \"src/**/*.ts\"",
+    "test": "node ./out/test/runTest.js || node ./out/test/suite/index.js",
+    "test:vscode": "node ./out/test/runTest.js",
+    "test:unit": "node ./out/test/suite/index.js",
+    "package": "vsce package",
+    "dev": "node esbuild.config.mjs --watch",
+    "ci": "npm run compile && npm run lint && npm run test"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.6",
+    "@types/node": "^20.11.30",
+    "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^7.7.0",
+    "@typescript-eslint/parser": "^7.7.0",
+    "@vscode/test-cli": "^0.0.9",
+    "@vscode/test-electron": "^2.4.1",
+    "esbuild": "^0.21.5",
+    "eslint": "^8.57.0",
+    "mocha": "^10.4.0",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0",
+    "vsce": "^2.15.0"
+  }
+}
