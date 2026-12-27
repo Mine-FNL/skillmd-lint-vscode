@@ -22,6 +22,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     const result = await lintFile(linter, doc);
     linter.publishDiagnostics(doc.uri, result.diagnostics);
+    if (result.crashed) {
+      statusBar.showFailure(result.error ?? "the linter failed to run");
+      return;
+    }
     statusBar.update(result.diagnostics);
   };
 
@@ -77,15 +81,28 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       let totalDiagnostics: vscode.Diagnostic[] = [];
+      let failed = 0;
+      let lastError: string | undefined;
       for (const uri of files) {
         const doc = await vscode.workspace.openTextDocument(uri);
         const result = await lintFile(linter, doc);
         linter.publishDiagnostics(uri, result.diagnostics);
         totalDiagnostics = totalDiagnostics.concat(result.diagnostics);
+        if (result.crashed) {
+          failed += 1;
+          lastError = result.error;
+        }
+      }
+      if (failed === files.length) {
+        const reason = lastError ?? "the linter failed to run";
+        statusBar.showFailure(reason);
+        void vscode.window.showWarningMessage(`skillmd-lint: ${reason}`);
+        return;
       }
       statusBar.update(totalDiagnostics);
       void vscode.window.showInformationMessage(
-        `skillmd-lint: scanned ${files.length} file(s); ${totalDiagnostics.length} finding(s).`
+        `skillmd-lint: scanned ${files.length} file(s); ${totalDiagnostics.length} finding(s).` +
+          (failed > 0 ? ` ${failed} file(s) could not be linted.` : "")
       );
     })
   );

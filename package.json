@@ -53,8 +53,8 @@
         },
         "skillmd-lint.version": {
           "type": "string",
-          "default": "1.1.0",
-          "description": "Pinned skillmd-lint version (informational; enforced by the CLI)."
+          "default": "1.5.0",
+          "description": "Informational: the skillmd-lint CLI version this extension was verified against. The CLI has no version-pin flag, so this is never passed to it."
         }
       }
     },
@@ -75,8 +75,7 @@
     "compile": "node esbuild.config.mjs",
     "watch": "node esbuild.config.mjs --watch",
     "lint": "eslint \"src/**/*.ts\"",
-    "test": "node ./out/test/runTest.js || node ./out/test/suite/index.js",
-    "test:vscode": "node ./out/test/runTest.js",
+    "test": "node ./out/test/suite/index.js",
     "test:unit": "node ./out/test/suite/index.js",
     "package": "vsce package",
     "dev": "node esbuild.config.mjs --watch",

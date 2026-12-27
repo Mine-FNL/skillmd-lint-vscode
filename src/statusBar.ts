@@ -38,6 +38,16 @@ export class StatusBar {
     this.render();
   }
 
+  /**
+   * Replace the tally with a visible failure state.  Used when the CLI could
+   * not be run at all, so a missing or crashing linter is never reported as a
+   * clean file.
+   */
+  showFailure(reason: string): void {
+    this.item.text = "$(error) skillmd-lint";
+    this.item.tooltip = `skillmd-lint: ${reason}`;
+  }
+
   private render(): void {
     const { errors, warnings, infos } = this.current;
     const parts: string[] = [];
