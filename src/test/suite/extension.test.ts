@@ -10,12 +10,16 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
+import * as vscode from "vscode";
+
 import {
   parseFindings,
   findingToDiagnostic,
+  buildArgv,
   LintFinding,
   spawnProcess,
 } from "../../linter";
+import { StatusBar } from "../../statusBar";
 import {
   applySafeFixes,
   FRONTMATTER_TYPO_MAP,
@@ -90,6 +94,77 @@ describe("parseFindings", () => {
     const json = JSON.stringify([{ ruleId: "OK", message: "ok" }, { ruleId: "BAD" }]);
     const findings = parseFindings(json);
     assert.equal(findings.length, 1);
+  });
+});
+
+describe("parseFindings (skillmd-lint --format json)", () => {
+  const result = {
+    path: "/tmp/SKILL.md",
+    looks_like_skill: true,
+    passed: false,
+    errors: [
+      { code: "E004", severity: "error", message: "name must be kebab-case", path: null },
+    ],
+    warnings: [{ code: "W003", severity: "warning", message: "body has 3 lines", path: null }],
+  };
+
+  it("flattens the per-file result envelope", () => {
+    const findings = parseFindings(JSON.stringify([result]));
+    assert.equal(findings.length, 2);
+    assert.equal(findings[0].ruleId, "E004");
+    assert.equal(findings[0].severity, "error");
+    assert.equal(findings[0].message, "name must be kebab-case");
+    assert.equal(findings[1].ruleId, "W003");
+    assert.equal(findings[1].severity, "warning");
+  });
+
+  it("accepts a single result object", () => {
+    assert.equal(parseFindings(JSON.stringify(result)).length, 2);
+  });
+
+  it("returns nothing for a clean file", () => {
+    const clean = {
+      path: "SKILL.md",
+      looks_like_skill: true,
+      passed: true,
+      errors: [],
+      warnings: [],
+    };
+    assert.deepEqual(parseFindings(JSON.stringify([clean])), []);
+  });
+
+  it("keeps --strict re-tagged warnings as errors", () => {
+    const strict = {
+      path: "SKILL.md",
+      looks_like_skill: true,
+      passed: false,
+      errors: [{ code: "W003", severity: "error", message: "m", path: null }],
+      warnings: [],
+    };
+    const findings = parseFindings(JSON.stringify([strict]));
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].severity, "error");
+  });
+
+  it("anchors findings without line/column at the top of the file", () => {
+    const d = findingToDiagnostic({ ruleId: "E004", severity: "error", message: "m" });
+    assert.equal(d.range.start.line, 0);
+    assert.equal(d.range.start.character, 0);
+  });
+});
+
+describe("buildArgv", () => {
+  const config = { path: "skillmd-lint", strict: false, schema: false, version: "1.5.0" };
+
+  it("never passes --version (the CLI prints its version and exits)", () => {
+    const argv = buildArgv("/tmp/SKILL.md", config);
+    assert.ok(!argv.includes("--version"));
+    assert.deepEqual(argv, ["--format", "json", "/tmp/SKILL.md"]);
+  });
+
+  it("adds --strict and --schema when enabled", () => {
+    const argv = buildArgv("/tmp/SKILL.md", { ...config, strict: true, schema: true });
+    assert.deepEqual(argv, ["--format", "json", "--strict", "--schema", "/tmp/SKILL.md"]);
   });
 });
 
@@ -201,7 +276,7 @@ describe("config schema", () => {
     assert.equal(props["skillmd-lint.path"].default, "skillmd-lint");
     assert.equal(props["skillmd-lint.strict"].default, false);
     assert.equal(props["skillmd-lint.schema"].default, false);
-    assert.equal(props["skillmd-lint.version"].default, "1.1.0");
+    assert.equal(props["skillmd-lint.version"].default, "1.5.0");
   });
 });
 
@@ -219,6 +294,42 @@ describe("isSkillFile", () => {
   it("accepts SKILL.md with markdown language id", () => {
     const doc = { languageId: "markdown", fileName: "/x/SKILL.md" } as unknown;
     assert.equal(isSkillFile(doc as never), true);
+  });
+});
+
+describe("statusBar", () => {
+  interface FakeItem {
+    text: string;
+    tooltip?: string;
+    command?: string;
+    show(): void;
+    dispose(): void;
+  }
+
+  it("reports a failed linter run instead of a clean tally", () => {
+    const windowApi = vscode.window as unknown as { createStatusBarItem: () => FakeItem };
+    const original = windowApi.createStatusBarItem;
+    const created: FakeItem[] = [];
+    windowApi.createStatusBarItem = () => {
+      const item: FakeItem = {
+        text: "",
+        tooltip: undefined,
+        command: undefined,
+        show: () => undefined,
+        dispose: () => undefined,
+      };
+      created.push(item);
+      return item;
+    };
+    try {
+      const bar = new StatusBar();
+      bar.showFailure("spawn skillmd-lint ENOENT");
+      assert.equal(created.length, 1);
+      assert.match(created[0].text, /\$\(error\)/);
+      assert.match(created[0].tooltip ?? "", /ENOENT/);
+    } finally {
+      windowApi.createStatusBarItem = original;
+    }
   });
 });
 

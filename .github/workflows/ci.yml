@@ -6,22 +6,43 @@ on:
   pull_request:
     branches: [main]
 
+# Cancel in-progress runs for the same ref when a new commit lands.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Compile + lint + test (Node ${{ matrix.node }})
+    # Self-hosted macOS runner on this Mac — deliberately not a GitHub-hosted
+    # ubuntu-latest VM.  The runner must be registered to this repository
+    # (runners are repo-scoped on a personal account).
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         node: [18, 20]
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+
+      - name: Report toolchain
+        run: |
+          node --version
+          npm --version
+
       - name: Install
-        run: npm install
+        run: npm ci
+
       - name: Compile
         run: npm run compile
+
       - name: Lint
         run: npm run lint
+
       - name: Test
-        run: npm run test
+        run: npm test

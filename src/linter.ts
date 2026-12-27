@@ -42,9 +42,11 @@ export interface LinterResult {
 }
 
 interface RawJsonShape {
-  findings?: LintFinding[];
-  results?: LintFinding[];
-  diagnostics?: LintFinding[];
+  findings?: unknown[];
+  results?: unknown[];
+  diagnostics?: unknown[];
+  errors?: unknown[];
+  warnings?: unknown[];
 }
 
 const CONFIG_KEYS = {
@@ -90,7 +92,7 @@ export class Linter {
 
   private async runLint(filePath: string): Promise<LinterResult> {
     const config = this.readConfig();
-    const argv = this.buildArgv(filePath, config);
+    const argv = buildArgv(filePath, config);
     try {
       const { stdout, stderr, code } = await spawnProcess(config.path, argv);
       if (code !== 0 && !stdout.trim()) {
@@ -125,27 +127,33 @@ export class Linter {
     };
   }
 
-  private buildArgv(filePath: string, config: LinterConfig): string[] {
-    const argv: string[] = ["--format", "json"];
-    if (config.strict) {
-      argv.push("--strict");
-    }
-    if (config.schema) {
-      argv.push("--schema");
-    }
-    if (config.version) {
-      argv.push("--version", config.version);
-    }
-    argv.push(filePath);
-    return argv;
-  }
 }
 
 export interface LinterConfig {
   path: string;
   strict: boolean;
   schema: boolean;
+  /** Informational only — never passed to the CLI.  See `buildArgv`. */
   version: string;
+}
+
+/**
+ * Build the argument vector for one `skillmd-lint` invocation.
+ *
+ * `--version` is deliberately never passed: the CLI defines it as
+ * `action="version"`, so it prints the version and exits before linting
+ * anything.  The `skillmd-lint.version` setting is therefore informational.
+ */
+export function buildArgv(filePath: string, config: LinterConfig): string[] {
+  const argv: string[] = ["--format", "json"];
+  if (config.strict) {
+    argv.push("--strict");
+  }
+  if (config.schema) {
+    argv.push("--schema");
+  }
+  argv.push(filePath);
+  return argv;
 }
 
 export function spawnProcess(
@@ -183,9 +191,19 @@ export function spawnProcess(
 }
 
 /**
- * Parse findings from the CLI's JSON output.  The CLI may emit either a bare
- * array, an object with `findings`, or an object with `results` /
- * `diagnostics`.  Anything else yields an empty list.
+ * Parse findings from the CLI's JSON output.
+ *
+ * `skillmd-lint --format json` emits one object per linted path:
+ *
+ * ```json
+ * [{"path": "SKILL.md", "looks_like_skill": true, "passed": false,
+ *   "errors":   [{"code": "E004", "severity": "error", "message": "…", "path": null}],
+ *   "warnings": [{"code": "W003", "severity": "warning", "message": "…", "path": null}]}]
+ * ```
+ *
+ * A bare array of findings and the `{findings}` / `{results}` /
+ * `{diagnostics}` envelopes are still accepted.  Anything else yields an
+ * empty list.
  */
 export function parseFindings(raw: string): LintFinding[] {
   const text = raw.trim();
@@ -198,22 +216,48 @@ export function parseFindings(raw: string): LintFinding[] {
   } catch {
     return [];
   }
+
   if (Array.isArray(parsed)) {
-    return normalizeArray(parsed);
+    const out: LintFinding[] = [];
+    for (const item of parsed) {
+      out.push(...(isResultObject(item) ? findingsFromResult(item) : normalizeArray([item])));
+    }
+    return out;
   }
+
   if (parsed && typeof parsed === "object") {
     const obj = parsed as RawJsonShape;
-    if (Array.isArray(obj.findings)) {
-      return normalizeArray(obj.findings);
+    if (isResultObject(obj)) {
+      return findingsFromResult(obj);
     }
-    if (Array.isArray(obj.results)) {
-      return normalizeArray(obj.results);
-    }
-    if (Array.isArray(obj.diagnostics)) {
-      return normalizeArray(obj.diagnostics);
+    for (const key of ["findings", "results", "diagnostics"] as const) {
+      const value = obj[key];
+      if (Array.isArray(value)) {
+        return normalizeArray(value);
+      }
     }
   }
   return [];
+}
+
+/** True for a per-file result object, i.e. one carrying `errors` / `warnings`. */
+function isResultObject(item: unknown): item is RawJsonShape {
+  if (!item || typeof item !== "object") {
+    return false;
+  }
+  const obj = item as RawJsonShape;
+  return Array.isArray(obj.errors) || Array.isArray(obj.warnings);
+}
+
+function findingsFromResult(result: RawJsonShape): LintFinding[] {
+  const out: LintFinding[] = [];
+  for (const key of ["errors", "warnings"] as const) {
+    const value = result[key];
+    if (Array.isArray(value)) {
+      out.push(...normalizeArray(value));
+    }
+  }
+  return out;
 }
 
 function normalizeArray(arr: unknown[]): LintFinding[] {
@@ -223,6 +267,10 @@ function normalizeArray(arr: unknown[]): LintFinding[] {
       continue;
     }
     const f = item as Partial<LintFinding> & Record<string, unknown>;
+    // The CLI emits `code`; `ruleId` / `id` are accepted for compatibility.
+    if (!f.ruleId && typeof f.code === "string") {
+      f.ruleId = f.code;
+    }
     if (!f.ruleId && typeof f.id === "string") {
       f.ruleId = f.id;
     }
