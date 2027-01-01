@@ -7,6 +7,7 @@
 [![CI](https://github.com/Mine-FNL/skillmd-lint-vscode/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mine-FNL/skillmd-lint-vscode/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.85.0-blue.svg)](https://code.visualstudio.com/)
+[![Release](https://img.shields.io/github/v/release/Mine-FNL/skillmd-lint-vscode)](https://github.com/Mine-FNL/skillmd-lint-vscode/releases/latest)
 
 ⭐ **[Star this repo](https://github.com/Mine-FNL/skillmd-lint-vscode)** if it saves you time — stars are how other SKILL.md authors find it.
 
