@@ -349,7 +349,7 @@ describe("Linter.lintFile (runLint outcomes)", () => {
     assert.ok(!cli.calls()[0].includes("--version"));
   });
 
-  it("coalesces concurrent calls for the same path and cleans up after completion", async () => {
+  it("queues a trailing re-run for the same path and cleans up after completion", async () => {
     const dir = makeTempDir();
     const target = makeSkillFile(dir);
     const other = makeSkillFile(dir, "OTHER.md");
@@ -368,14 +368,57 @@ describe("Linter.lintFile (runLint outcomes)", () => {
     assert.deepEqual(r1.findings, r2.findings);
     assert.equal(r1.findings.length, 2);
     assert.equal(r3.findings.length, 2);
-    assert.equal(cli.calls().length, 2);
+    // The second request must not reuse the in-flight run: it queues its own.
+    assert.equal(cli.calls().length, 3);
 
     const afterCompletion = await linter.lintFile(target);
     assert.equal(afterCompletion.findings.length, 2);
     const calls = cli.calls();
-    assert.equal(calls.length, 3);
-    assert.equal(calls.filter((argv) => argv[argv.length - 1] === target).length, 2);
+    assert.equal(calls.length, 4);
+    assert.equal(calls.filter((argv) => argv[argv.length - 1] === target).length, 3);
     assert.equal(calls.filter((argv) => argv[argv.length - 1] === other).length, 1);
+  });
+
+  it("re-lints content changed while a lint is in flight", async () => {
+    const dir = makeTempDir();
+    const target = makeSkillFile(dir, "SKILL.md", "VERSION-A\n");
+    const cli = makeFakeCli(dir, "cli-slow-follow.js", {
+      stdout: JSON.stringify([RAW_RESULT]),
+      delayMs: 150,
+    });
+    mock.state.config["skillmd-lint.path"] = cli.command;
+    const { linter } = makeLinter();
+
+    const first = linter.lintFile(target);
+    fs.writeFileSync(target, "VERSION-B\n", "utf8");
+    const second = linter.lintFile(target);
+
+    const [r1, r2] = await Promise.all([first, second]);
+    assert.equal(r1.crashed, false);
+    assert.equal(r2.crashed, false);
+    assert.equal(cli.calls().length, 2, "the follow-up request must trigger its own lint");
+    assert.equal(fs.readFileSync(cli.inputLog, "utf8"), "VERSION-B\n");
+  });
+
+  it("shares an already queued re-run instead of queueing another", async () => {
+    const dir = makeTempDir();
+    const target = makeSkillFile(dir);
+    const cli = makeFakeCli(dir, "cli-slow-shared.js", {
+      stdout: JSON.stringify([RAW_RESULT]),
+      delayMs: 120,
+    });
+    mock.state.config["skillmd-lint.path"] = cli.command;
+    const { linter } = makeLinter();
+
+    const first = linter.lintFile(target);
+    const second = linter.lintFile(target);
+    const third = linter.lintFile(target);
+
+    const results = await Promise.all([first, second, third]);
+    for (const result of results) {
+      assert.equal(result.findings.length, 2);
+    }
+    assert.equal(cli.calls().length, 2, "the third request shares the queued re-run");
   });
 
   it("reports a crashed result with the stderr message on non-zero exit and empty stdout", async () => {

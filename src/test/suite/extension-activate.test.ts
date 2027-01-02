@@ -107,6 +107,7 @@ interface FakeCliEntry {
   payload?: unknown;
   stderr?: string;
   code?: number;
+  delayMs?: number;
 }
 
 interface FakeCliPlan {
@@ -147,22 +148,29 @@ if (plan.byContent) {
     }
   }
 }
-if (entry.kind === "crash") {
-  if (entry.stderr) {
-    process.stderr.write(entry.stderr);
+const finish = () => {
+  if (entry.kind === "crash") {
+    if (entry.stderr) {
+      process.stderr.write(entry.stderr);
+    }
+    process.exit(typeof entry.code === "number" ? entry.code : 1);
   }
-  process.exit(typeof entry.code === "number" ? entry.code : 1);
-}
-if (entry.kind === "findings") {
-  process.stdout.write(JSON.stringify(entry.payload || []));
+  if (entry.kind === "findings") {
+    process.stdout.write(JSON.stringify(entry.payload || []));
+    process.exit(0);
+  }
+  process.stdout.write(
+    JSON.stringify([
+      { path: target, looks_like_skill: true, passed: true, errors: [], warnings: [] },
+    ])
+  );
   process.exit(0);
+};
+if (entry.delayMs && entry.delayMs > 0) {
+  setTimeout(finish, entry.delayMs);
+} else {
+  finish();
 }
-process.stdout.write(
-  JSON.stringify([
-    { path: target, looks_like_skill: true, passed: true, errors: [], warnings: [] },
-  ])
-);
-process.exit(0);
 `;
 
 function shellQuote(value: string): string {
@@ -476,6 +484,47 @@ describe("extension entry point", () => {
       await delay(200);
       assert.equal(cli.invocations().length, afterChange);
     });
+
+
+    it("drops a stale lint result that resolves after a newer one", async () => {
+      const stale = {
+        path: "SKILL.md",
+        looks_like_skill: true,
+        passed: false,
+        errors: [{ code: "STALE", severity: "error", message: "stale result", path: null }],
+        warnings: [],
+      };
+      const fresh = {
+        path: "SKILL.md",
+        looks_like_skill: true,
+        passed: false,
+        errors: [{ code: "FRESH", severity: "error", message: "fresh result", path: null }],
+        warnings: [],
+      };
+      cli.writePlan({
+        byContent: {
+          "VERSION-A": { kind: "findings", payload: [stale], delayMs: 400 },
+          "VERSION-B": { kind: "findings", payload: [fresh] },
+        },
+      });
+      // The plan is keyed by buffer content, so it does not matter which
+      // of the two concurrent lints reaches the CLI first.
+      const buffer = { text: `${FIXABLE_TEXT}\nVERSION-A\n` };
+      const doc = makeDoc(path.join(cli.dir, "SKILL.md"), buffer.text);
+      doc.getText = () => buffer.text;
+      runActivate();
+
+      mock.fireSave(doc); // lints VERSION-A (slow)
+      buffer.text = `${FIXABLE_TEXT}\nVERSION-B\n`;
+      mock.fireSave(doc); // lints VERSION-B (fast, resolves first)
+
+      await waitFor(() =>
+        (collection().entries.get(doc.uri) ?? []).some((d) => d.code === "FRESH")
+      );
+      await delay(700); // let the slow lint resolve
+      const published = collection().entries.get(doc.uri) ?? [];
+      assert.deepEqual(published.map((d) => d.code), ["FRESH"]);
+    }).timeout(10_000);
 
     it("clears diagnostics and resets the status bar when a document closes", async () => {
       cli.writePlan({ default: findingsEntry() });

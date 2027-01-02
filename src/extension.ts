@@ -16,11 +16,22 @@ export function activate(context: vscode.ExtensionContext): void {
   const linter = new Linter(context);
   context.subscriptions.push(statusBar);
 
+  /** Per-document lint generation: only the newest result may be published. */
+  const generations = new Map<string, number>();
+
   const refreshIfSkill = async (doc: vscode.TextDocument | undefined): Promise<void> => {
     if (!doc || !isSkillFile(doc)) {
       return;
     }
+    const key = doc.uri.fsPath;
+    const generation = (generations.get(key) ?? 0) + 1;
+    generations.set(key, generation);
     const result = await lintFile(linter, doc);
+    if (generations.get(key) !== generation) {
+      // A newer lint for this document is in flight, or the document was
+      // closed: that result must win.
+      return;
+    }
     linter.publishDiagnostics(doc.uri, result.diagnostics);
     if (result.crashed) {
       statusBar.showFailure(result.error ?? "the linter failed to run");
@@ -76,6 +87,8 @@ export function activate(context: vscode.ExtensionContext): void {
   // Close diagnostics when file closes
   context.subscriptions.push(
     vscode.workspace.onDidCloseTextDocument((doc) => {
+      // Drop any in-flight result for the closed document.
+      generations.delete(doc.uri.fsPath);
       linter.clearDiagnostics(doc.uri);
       statusBar.update([]);
     })

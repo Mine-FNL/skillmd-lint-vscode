@@ -31,6 +31,13 @@ export interface LintFinding {
   source?: string;
 }
 
+interface InflightState {
+  /** The lint currently running for this path. */
+  running: Promise<LinterResult>;
+  /** A re-run queued behind `running`; shared by further requests. */
+  queued: Promise<LinterResult> | null;
+}
+
 export interface LinterResult {
   diagnostics: vscode.Diagnostic[];
   /** True when the CLI exited with a non-zero status. */
@@ -59,8 +66,8 @@ const CONFIG_KEYS = {
 
 export class Linter {
   private readonly diagnosticCollection: vscode.DiagnosticCollection;
-  /** Path → in-flight Promise (used to coalesce duplicate requests). */
-  private readonly inflight: Map<string, Promise<LinterResult>> = new Map();
+  /** Path → in-flight lint state: a running lint plus at most one queued re-run. */
+  private readonly inflight: Map<string, InflightState> = new Map();
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.diagnosticCollection = vscode.languages.createDiagnosticCollection("skillmd-lint");
@@ -80,15 +87,33 @@ export class Linter {
   }
 
   async lintFile(filePath: string): Promise<LinterResult> {
-    const cached = this.inflight.get(filePath);
-    if (cached) {
-      return cached;
+    const state = this.inflight.get(filePath);
+    if (state) {
+      if (state.queued) {
+        // A re-run is already queued; it lints the newest content.
+        return state.queued;
+      }
+      // A lint is running for this path: queue a trailing re-run so
+      // changes made while it runs are not lost.
+      const queued = state.running.then(() => this.runLint(filePath));
+      state.queued = queued;
+      queued.then(() => {
+        if (this.inflight.get(filePath) === state) {
+          this.inflight.delete(filePath);
+        }
+      });
+      return queued;
     }
-    const p = this.runLint(filePath).finally(() => {
-      this.inflight.delete(filePath);
+    const running = this.runLint(filePath);
+    const entry: InflightState = { running, queued: null };
+    this.inflight.set(filePath, entry);
+    running.then(() => {
+      const current = this.inflight.get(filePath);
+      if (current === entry && !current.queued) {
+        this.inflight.delete(filePath);
+      }
     });
-    this.inflight.set(filePath, p);
-    return p;
+    return running;
   }
 
   private async runLint(filePath: string): Promise<LinterResult> {
