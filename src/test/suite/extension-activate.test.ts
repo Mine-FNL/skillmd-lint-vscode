@@ -526,6 +526,40 @@ describe("extension entry point", () => {
       assert.deepEqual(published.map((d) => d.code), ["FRESH"]);
     }).timeout(10_000);
 
+
+    it("keeps the tally for the remaining document when another one closes", async () => {
+      const warningsOnlyResult = {
+        path: "SKILL.md",
+        looks_like_skill: true,
+        passed: true,
+        errors: [],
+        warnings: [
+          { code: "W001", severity: "warning", message: "no trigger", path: null },
+          { code: "W002", severity: "warning", message: "no negative trigger", path: null },
+        ],
+      };
+      cli.writePlan({
+        byContent: {
+          "<!-- errors -->": findingsEntry(),
+          "<!-- warnings -->": { kind: "findings", payload: [warningsOnlyResult] },
+        },
+      });
+      const withErrors = makeDoc(path.join(cli.dir, "a", "SKILL.md"), `${FIXABLE_TEXT}\n<!-- errors -->\n`);
+      const warningsOnly = makeDoc(path.join(cli.dir, "b", "SKILL.md"), `${FIXABLE_TEXT}\n<!-- warnings -->\n`);
+      runActivate();
+
+      mock.fireSave(withErrors);
+      await waitFor(() => collection().entries.has(withErrors.uri));
+      mock.fireSave(warningsOnly);
+      await waitFor(() => collection().entries.has(warningsOnly.uri));
+
+      mock.fireClose(warningsOnly);
+
+      assert.equal(collection().entries.has(warningsOnly.uri), false);
+      assert.equal((collection().entries.get(withErrors.uri) ?? []).length, 2);
+      assert.equal(statusBar().text, "skillmd-lint $(error) 1  $(warning) 1");
+    });
+
     it("clears diagnostics and resets the status bar when a document closes", async () => {
       cli.writePlan({ default: findingsEntry() });
       runActivate();

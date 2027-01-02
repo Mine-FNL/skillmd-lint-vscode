@@ -68,6 +68,8 @@ export class Linter {
   private readonly diagnosticCollection: vscode.DiagnosticCollection;
   /** Path → in-flight lint state: a running lint plus at most one queued re-run. */
   private readonly inflight: Map<string, InflightState> = new Map();
+  /** URI path → diagnostics currently published, for workspace-wide tallies. */
+  private readonly published: Map<string, vscode.Diagnostic[]> = new Map();
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.diagnosticCollection = vscode.languages.createDiagnosticCollection("skillmd-lint");
@@ -75,15 +77,23 @@ export class Linter {
   }
 
   publishDiagnostics(uri: vscode.Uri, diagnostics: vscode.Diagnostic[]): void {
+    this.published.set(uri.fsPath, diagnostics);
     this.diagnosticCollection.set(uri, diagnostics);
   }
 
   clearDiagnostics(uri: vscode.Uri): void {
+    this.published.delete(uri.fsPath);
     this.diagnosticCollection.delete(uri);
   }
 
   clearAll(): void {
+    this.published.clear();
     this.diagnosticCollection.clear();
+  }
+
+  /** Every diagnostic currently published, across all documents. */
+  allDiagnostics(): vscode.Diagnostic[] {
+    return [...this.published.values()].flat();
   }
 
   async lintFile(filePath: string): Promise<LinterResult> {

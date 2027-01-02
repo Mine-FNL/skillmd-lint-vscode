@@ -90,7 +90,9 @@ export function activate(context: vscode.ExtensionContext): void {
       // Drop any in-flight result for the closed document.
       generations.delete(doc.uri.fsPath);
       linter.clearDiagnostics(doc.uri);
-      statusBar.update([]);
+      // Recompute from what is still published: another SKILL.md may still
+      // have findings.
+      statusBar.update(linter.allDiagnostics());
     })
   );
 

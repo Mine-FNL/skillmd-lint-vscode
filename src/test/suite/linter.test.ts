@@ -216,6 +216,34 @@ describe("Linter diagnostic collection", () => {
 
 /* --------------------------- Linter config --------------------------- */
 
+
+  it("reports every published diagnostic across documents", () => {
+    const { linter } = makeLinter();
+    const uriA = vscode.Uri.file("/tmp/a/SKILL.md");
+    const uriB = vscode.Uri.file("/tmp/b/SKILL.md");
+    const error = findingToDiagnostic({
+      ruleId: "E004",
+      severity: "error",
+      message: "bad name",
+    });
+    const warning = findingToDiagnostic({
+      ruleId: "W003",
+      severity: "warning",
+      message: "short body",
+    });
+
+    assert.deepEqual(linter.allDiagnostics(), []);
+    linter.publishDiagnostics(uriA, [error]);
+    linter.publishDiagnostics(uriB, [warning]);
+    assert.deepEqual(linter.allDiagnostics(), [error, warning]);
+
+    linter.clearDiagnostics(uriA);
+    assert.deepEqual(linter.allDiagnostics(), [warning]);
+
+    linter.clearAll();
+    assert.deepEqual(linter.allDiagnostics(), []);
+  });
+
 describe("Linter.readConfig", () => {
   it("falls back to defaults when nothing is configured", () => {
     const { linter } = makeLinter();
