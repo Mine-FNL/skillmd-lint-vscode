@@ -759,6 +759,18 @@ describe("extension entry point", () => {
       assert.equal(isSkillFile(doc), false);
     });
 
+
+    it("rejects markdown files whose name merely ends with SKILL.md", () => {
+      for (const name of ["MYSKILL.md", "NOTSKILL.md", "my-SKILL.md"]) {
+        const doc = {
+          languageId: "markdown",
+          fileName: `/x/${name}`,
+          uri: { fsPath: `/x/${name}` },
+        } as unknown as vscode.TextDocument;
+        assert.equal(isSkillFile(doc), false, name);
+      }
+    });
+
     it("rejects markdown files that are not named SKILL.md", () => {
       const doc = {
         languageId: "markdown",

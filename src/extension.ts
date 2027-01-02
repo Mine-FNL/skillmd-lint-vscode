@@ -154,16 +154,22 @@ export function deactivate(): void {
   // VS Code disposes subscriptions automatically.
 }
 
+/** Base name of a path, accepting both POSIX and Windows separators. */
+function baseName(filePath: string): string {
+  const parts = filePath.split(/[\\/]/);
+  return parts[parts.length - 1];
+}
+
 export function isSkillFile(doc: vscode.TextDocument): boolean {
   if (doc.languageId !== "markdown") {
     return false;
   }
-  const fsPath = doc.uri?.fsPath;
-  if (
-    typeof fsPath === "string" &&
-    (fsPath.endsWith(`/${SKILL_FILENAME}`) || fsPath.endsWith(`\\${SKILL_FILENAME}`))
-  ) {
-    return true;
+  // The file must be named exactly SKILL.md: a suffix match also accepted
+  // MYSKILL.md and NOTSKILL.md.
+  for (const candidate of [doc.uri?.fsPath, doc.fileName]) {
+    if (typeof candidate === "string" && baseName(candidate) === SKILL_FILENAME) {
+      return true;
+    }
   }
-  return doc.fileName?.endsWith(SKILL_FILENAME) === true;
+  return false;
 }
