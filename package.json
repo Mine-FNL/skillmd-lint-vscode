@@ -79,6 +79,9 @@
     "test:unit": "node ./out/test/suite/index.js",
     "test:coverage": "c8 --reporter=text --reporter=text-summary --exclude=\"node_modules/**\" --exclude=\"src/test/**\" --exclude-after-remap --check-coverage --lines=99 --statements=99 --functions=98 --branches=95 node ./out/test/suite/index.js",
     "package": "vsce package",
+    "vscode:prepublish": "npm run compile",
+    "pretest": "npm run compile",
+    "pretest:coverage": "npm run compile",
     "dev": "node esbuild.config.mjs --watch",
     "ci": "npm run compile && npm run lint && npm run test"
   },

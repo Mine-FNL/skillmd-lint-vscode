@@ -278,6 +278,14 @@ describe("config schema", () => {
     assert.equal(props["skillmd-lint.schema"].default, false);
     assert.equal(props["skillmd-lint.version"].default, "1.5.0");
   });
+
+  it("package.json compiles before packaging and before the test scripts", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
+    assert.equal(pkg.scripts["vscode:prepublish"], "npm run compile");
+    assert.equal(pkg.scripts.pretest, "npm run compile");
+    assert.equal(pkg.scripts["pretest:coverage"], "npm run compile");
+  });
+
 });
 
 describe("isSkillFile", () => {

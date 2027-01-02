@@ -41,6 +41,7 @@ pipx install git+https://github.com/Mine-FNL/skillmd-lint.git
 git clone https://github.com/Mine-FNL/skillmd-lint-vscode.git
 cd skillmd-lint-vscode
 npm ci
+npm run compile          # builds dist/extension.js (vsce repeats this via vscode:prepublish)
 npm run package          # builds skillmd-lint-0.1.0.vsix
 code --install-extension skillmd-lint-0.1.0.vsix
 ```
