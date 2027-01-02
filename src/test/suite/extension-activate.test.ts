@@ -112,6 +112,8 @@ interface FakeCliEntry {
 interface FakeCliPlan {
   default?: FakeCliEntry;
   files?: Record<string, FakeCliEntry>;
+  /** Entries keyed by a marker string that must appear in the linted file. */
+  byContent?: Record<string, FakeCliEntry>;
 }
 
 interface FakeCli {
@@ -132,10 +134,19 @@ if (plan.log) {
   fs.appendFileSync(plan.log, target + "\\n");
 }
 const base = path.basename(target);
-const entry =
+const text = fs.existsSync(target) ? fs.readFileSync(target, "utf8") : "";
+let entry =
   (plan.files && (plan.files[target] || plan.files[base])) ||
   plan.default ||
   { kind: "clean" };
+if (plan.byContent) {
+  for (const [marker, candidate] of Object.entries(plan.byContent)) {
+    if (text.includes(marker)) {
+      entry = candidate;
+      break;
+    }
+  }
+}
 if (entry.kind === "crash") {
   if (entry.stderr) {
     process.stderr.write(entry.stderr);
@@ -311,7 +322,7 @@ describe("extension entry point", () => {
     });
 
     it("lints an already-open SKILL.md editor on activation", async () => {
-      cli.writePlan({ files: { "SKILL.md": findingsEntry() } });
+      cli.writePlan({ default: findingsEntry() });
       const doc = makeDoc(path.join(cli.dir, "SKILL.md"), FIXABLE_TEXT);
       state().activeTextEditor = { document: doc };
 
@@ -334,7 +345,8 @@ describe("extension entry point", () => {
       const bar = statusBar();
       assert.equal(bar.text, "skillmd-lint $(error) 1  $(warning) 1");
       assert.equal(bar.tooltip, "skillmd-lint: 1 error(s), 1 warning(s), 0 info");
-      assert.deepEqual(cli.invocations(), [doc.uri.fsPath]);
+      assert.equal(cli.invocations().length, 1);
+      assert.match(path.basename(cli.invocations()[0]), /^skillmd-\d+-\d+\.md$/);
     });
 
     it("shows a failure status when the linter crashes for the active editor", async () => {
@@ -379,7 +391,8 @@ describe("extension entry point", () => {
       await waitFor(() => collection().entries.has(doc.uri));
       assert.equal((collection().entries.get(doc.uri) ?? []).length, 2);
       assert.equal(statusBar().text, "skillmd-lint $(error) 1  $(warning) 1");
-      assert.deepEqual(cli.invocations(), [doc.uri.fsPath]);
+      assert.equal(cli.invocations().length, 1);
+      assert.match(path.basename(cli.invocations()[0]), /^skillmd-\d+-\d+\.md$/);
     });
 
     it("ignores active editor changes with no editor or a non-SKILL.md document", async () => {
@@ -405,7 +418,8 @@ describe("extension entry point", () => {
       await waitFor(() => collection().entries.has(doc.uri));
       assert.equal((collection().entries.get(doc.uri) ?? []).length, 2);
       assert.equal(statusBar().text, "skillmd-lint $(error) 1  $(warning) 1");
-      assert.deepEqual(cli.invocations(), [doc.uri.fsPath]);
+      assert.equal(cli.invocations().length, 1);
+      assert.match(path.basename(cli.invocations()[0]), /^skillmd-\d+-\d+\.md$/);
     });
 
     it("ignores change events for documents that are not SKILL.md", async () => {
@@ -437,7 +451,8 @@ describe("extension entry point", () => {
       await delay(150);
 
       assert.equal(cli.invocations().length, 1, "two rapid changes should coalesce into one lint");
-      assert.deepEqual(cli.invocations(), [doc.uri.fsPath]);
+      assert.equal(cli.invocations().length, 1);
+      assert.match(path.basename(cli.invocations()[0]), /^skillmd-\d+-\d+\.md$/);
       assert.equal((collection().entries.get(doc.uri) ?? []).length, 2);
       assert.equal(statusBar().text, "skillmd-lint $(error) 1  $(warning) 1");
     }).timeout(10_000);
@@ -494,17 +509,17 @@ describe("extension entry point", () => {
 
     it("shows a failure and warning when every file fails to lint", async () => {
       runActivate();
-      const first = makeDoc(path.join(cli.dir, "a", "SKILL.md"), FIXABLE_TEXT);
-      const second = makeDoc(path.join(cli.dir, "b", "SKILL.md"), FIXABLE_TEXT);
+      const first = makeDoc(path.join(cli.dir, "a", "SKILL.md"), `${FIXABLE_TEXT}\n<!-- first -->\n`);
+      const second = makeDoc(path.join(cli.dir, "b", "SKILL.md"), `${FIXABLE_TEXT}\n<!-- second -->\n`);
       state().findFilesResult = [first.uri, second.uri];
       state().openTextDocumentImpl = (uri) => {
         const target = (uri as { fsPath: string }).fsPath;
         return Promise.resolve(target === first.uri.fsPath ? first : second);
       };
       cli.writePlan({
-        files: {
-          [first.uri.fsPath]: { kind: "crash", stderr: "first exploded", code: 2 },
-          [second.uri.fsPath]: { kind: "crash", stderr: "", code: 3 },
+        byContent: {
+          "<!-- first -->": { kind: "crash", stderr: "first exploded", code: 2 },
+          "<!-- second -->": { kind: "crash", stderr: "", code: 3 },
         },
       });
 
@@ -517,22 +532,22 @@ describe("extension entry point", () => {
       assert.deepEqual(state().informationMessages, []);
       assert.deepEqual(collection().entries.get(first.uri), []);
       assert.deepEqual(collection().entries.get(second.uri), []);
-      assert.deepEqual(cli.invocations(), [first.uri.fsPath, second.uri.fsPath]);
+      assert.equal(cli.invocations().length, 2);
     });
 
     it("publishes per-file diagnostics and reports partial failures in the summary", async () => {
       runActivate();
-      const good = makeDoc(path.join(cli.dir, "good", "SKILL.md"), FIXABLE_TEXT);
-      const bad = makeDoc(path.join(cli.dir, "bad", "SKILL.md"), FIXABLE_TEXT);
+      const good = makeDoc(path.join(cli.dir, "good", "SKILL.md"), `${FIXABLE_TEXT}\n<!-- good -->\n`);
+      const bad = makeDoc(path.join(cli.dir, "bad", "SKILL.md"), `${FIXABLE_TEXT}\n<!-- bad -->\n`);
       state().findFilesResult = [good.uri, bad.uri];
       state().openTextDocumentImpl = (uri) => {
         const target = (uri as { fsPath: string }).fsPath;
         return Promise.resolve(target === good.uri.fsPath ? good : bad);
       };
       cli.writePlan({
-        files: {
-          [good.uri.fsPath]: findingsEntry(),
-          [bad.uri.fsPath]: { kind: "crash", stderr: "kaboom", code: 1 },
+        byContent: {
+          "<!-- good -->": findingsEntry(),
+          "<!-- bad -->": { kind: "crash", stderr: "kaboom", code: 1 },
         },
       });
 
@@ -550,17 +565,17 @@ describe("extension entry point", () => {
 
     it("reports a plain summary when every file lints without crashing", async () => {
       runActivate();
-      const finding = makeDoc(path.join(cli.dir, "one", "SKILL.md"), FIXABLE_TEXT);
-      const clean = makeDoc(path.join(cli.dir, "two", "SKILL.md"), VALID_TEXT);
+      const finding = makeDoc(path.join(cli.dir, "one", "SKILL.md"), `${FIXABLE_TEXT}\n<!-- finding -->\n`);
+      const clean = makeDoc(path.join(cli.dir, "two", "SKILL.md"), `${VALID_TEXT}\n<!-- clean -->\n`);
       state().findFilesResult = [finding.uri, clean.uri];
       state().openTextDocumentImpl = (uri) => {
         const target = (uri as { fsPath: string }).fsPath;
         return Promise.resolve(target === finding.uri.fsPath ? finding : clean);
       };
       cli.writePlan({
-        files: {
-          [finding.uri.fsPath]: findingsEntry(),
-          [clean.uri.fsPath]: { kind: "clean" },
+        byContent: {
+          "<!-- finding -->": findingsEntry(),
+          "<!-- clean -->": { kind: "clean" },
         },
       });
 

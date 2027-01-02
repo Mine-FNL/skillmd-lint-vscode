@@ -468,7 +468,7 @@ describe("Linter.lintFile (runLint outcomes)", () => {
 /* ------------------------- exported lintFile() ------------------------- */
 
 describe("lintFile helper", () => {
-  it("lints an existing file in place without rewriting it", async () => {
+  it("lints the editor buffer rather than the file on disk", async () => {
     const dir = makeTempDir();
     const target = makeSkillFile(dir, "SKILL.md", "on-disk content\n");
     const cli = makeFakeCli(dir, "cli-existing.js", {
@@ -477,12 +477,16 @@ describe("lintFile helper", () => {
     mock.state.config["skillmd-lint.path"] = cli.command;
     const { linter } = makeLinter();
 
-    const result = await lintFile(linter, fakeDocument(target, "stale editor buffer\n"));
+    const result = await lintFile(linter, fakeDocument(target, "dirty editor buffer\n"));
 
     assert.equal(result.crashed, false);
     assert.equal(result.findings.length, 2);
-    assert.deepEqual(cli.calls(), [["--format", "json", target]]);
-    assert.equal(fs.readFileSync(cli.inputLog, "utf8"), "on-disk content\n");
+    const argv = cli.calls()[0];
+    const lintedPath = argv[argv.length - 1];
+    assert.notEqual(lintedPath, target);
+    assert.match(path.basename(lintedPath), /^skillmd-\d+-\d+\.md$/);
+    assert.equal(fs.readFileSync(cli.inputLog, "utf8"), "dirty editor buffer\n");
+    assert.equal(fs.readFileSync(target, "utf8"), "on-disk content\n");
   });
 
   it("writes an unsaved document to a temp file, lints it, and removes it", async () => {
@@ -503,7 +507,7 @@ describe("lintFile helper", () => {
     const argv = calls[0];
     const lintedPath = argv[argv.length - 1];
     assert.equal(path.dirname(lintedPath), path.resolve(os.tmpdir()));
-    assert.match(path.basename(lintedPath), /^skillmd-\d+\.md$/);
+    assert.match(path.basename(lintedPath), /^skillmd-\d+-\d+\.md$/);
     assert.equal(fs.readFileSync(cli.inputLog, "utf8"), content);
     await waitFor(() => !fs.existsSync(lintedPath));
     assert.equal(fs.existsSync(lintedPath), false);
@@ -525,7 +529,7 @@ describe("lintFile helper", () => {
     const argv = cli.calls()[0];
     const lintedPath = argv[argv.length - 1];
     assert.notEqual(lintedPath, missingPath);
-    assert.match(path.basename(lintedPath), /^skillmd-\d+\.md$/);
+    assert.match(path.basename(lintedPath), /^skillmd-\d+-\d+\.md$/);
     assert.equal(fs.existsSync(missingPath), false);
     assert.equal(fs.readFileSync(cli.inputLog, "utf8"), content);
     await waitFor(() => !fs.existsSync(lintedPath));
@@ -547,7 +551,7 @@ describe("lintFile helper", () => {
     assert.equal(result.error, "kaboom");
     const argv = cli.calls()[0];
     const tmpPath = argv[argv.length - 1];
-    assert.match(path.basename(tmpPath), /^skillmd-\d+\.md$/);
+    assert.match(path.basename(tmpPath), /^skillmd-\d+-\d+\.md$/);
     await waitFor(() => !fs.existsSync(tmpPath));
     assert.equal(fs.existsSync(tmpPath), false);
   });

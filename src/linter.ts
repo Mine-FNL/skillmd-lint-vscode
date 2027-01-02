@@ -339,25 +339,28 @@ function toDiagnosticSeverity(s: LintSeverity): vscode.DiagnosticSeverity {
   }
 }
 
+let tempCounter = 0;
+
 /**
- * Convenience helper used by `extension.ts`.  Lints a single document and
- * returns a `LinterResult`.  Uses the given `Linter` instance so callers
- * share the diagnostic collection.
+ * Convenience helper used by `extension.ts`.  Lints the editor buffer of a
+ * single document and returns a `LinterResult`.  Uses the given `Linter`
+ * instance so callers share the diagnostic collection.
+ *
+ * The CLI has no stdin mode, so the buffer text is written to a unique temp
+ * file and linted there; the caller publishes the findings against the
+ * document.  Linting the buffer (never the file on disk) keeps as-you-type
+ * diagnostics in step with unsaved edits.
  */
 export async function lintFile(
   linter: Linter,
   document: vscode.TextDocument
 ): Promise<LinterResult> {
-  const filePath = document.uri.fsPath;
-  if (!filePath || !fs.existsSync(filePath)) {
-    // unsaved or virtual — fall back to writing to disk in a tmp dir
-    const tmpPath = path.join(os.tmpdir(), `skillmd-${Date.now()}.md`);
-    await fs.promises.writeFile(tmpPath, document.getText(), "utf8");
-    try {
-      return await linter.lintFile(tmpPath);
-    } finally {
-      fs.promises.unlink(tmpPath).catch(() => undefined);
-    }
+  tempCounter += 1;
+  const tmpPath = path.join(os.tmpdir(), `skillmd-${Date.now()}-${tempCounter}.md`);
+  await fs.promises.writeFile(tmpPath, document.getText(), "utf8");
+  try {
+    return await linter.lintFile(tmpPath);
+  } finally {
+    fs.promises.unlink(tmpPath).catch(() => undefined);
   }
-  return linter.lintFile(filePath);
 }
