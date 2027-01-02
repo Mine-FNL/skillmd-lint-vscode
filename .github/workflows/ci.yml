@@ -46,3 +46,10 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # Coverage gate on one leg only: `test:coverage` re-runs the suite under
+      # c8 and fails when lines/statements/functions/branches drop below the
+      # thresholds in package.json, so coverage cannot regress unnoticed.
+      - name: Coverage gate
+        if: matrix.node == 20
+        run: npm run test:coverage
