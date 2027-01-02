@@ -138,6 +138,7 @@ const state = {
   changeEmitter: new Emitter<unknown>(),
   closeEmitter: new Emitter<unknown>(),
   activeEditorEmitter: new Emitter<unknown>(),
+  configEmitter: new Emitter<unknown>(),
 };
 
 function reset(): void {
@@ -157,6 +158,7 @@ function reset(): void {
   state.changeEmitter.reset();
   state.closeEmitter.reset();
   state.activeEditorEmitter.reset();
+  state.configEmitter.reset();
 }
 
 module.exports = {
@@ -195,10 +197,18 @@ module.exports = {
     },
   },
   workspace: {
-    getConfiguration: () => ({
-      get: (key: string, def?: unknown): unknown =>
-        Object.prototype.hasOwnProperty.call(state.config, key) ? state.config[key] : def,
+    getConfiguration: (section?: string) => ({
+      get: (key: string, def?: unknown): unknown => {
+        // Mirror VS Code: keys are relative to the section, so
+        // getConfiguration('skillmd-lint').get('path') reads
+        // 'skillmd-lint.path' and nothing else.
+        const fullKey = section ? `${section}.${key}` : key;
+        return Object.prototype.hasOwnProperty.call(state.config, fullKey)
+          ? state.config[fullKey]
+          : def;
+      },
     }),
+    onDidChangeConfiguration: state.configEmitter.event,
     onDidSaveTextDocument: state.saveEmitter.event,
     onDidChangeTextDocument: state.changeEmitter.event,
     onDidCloseTextDocument: state.closeEmitter.event,
@@ -246,5 +256,9 @@ module.exports = {
     fireChange: (event: unknown): void => state.changeEmitter.fire(event),
     fireClose: (doc: unknown): void => state.closeEmitter.fire(doc),
     fireActiveEditor: (editor: unknown): void => state.activeEditorEmitter.fire(editor),
+    fireConfigChange: (section?: string): void =>
+      state.configEmitter.fire({
+        affectsConfiguration: (candidate: string): boolean => !section || candidate === section,
+      }),
   },
 };

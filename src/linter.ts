@@ -49,11 +49,12 @@ interface RawJsonShape {
   warnings?: unknown[];
 }
 
+/** Setting keys, relative to the `skillmd-lint` configuration section. */
 const CONFIG_KEYS = {
-  path: "skillmd-lint.path",
-  strict: "skillmd-lint.strict",
-  schema: "skillmd-lint.schema",
-  version: "skillmd-lint.version",
+  path: "path",
+  strict: "strict",
+  schema: "schema",
+  version: "version",
 } as const;
 
 export class Linter {
@@ -118,6 +119,8 @@ export class Linter {
   }
 
   private readConfig(): LinterConfig {
+    // `getConfiguration(section)` already scopes the lookup, so the keys are
+    // section-relative: `get("path")` reads `skillmd-lint.path`.
     const cfg = vscode.workspace.getConfiguration("skillmd-lint");
     return {
       path: (cfg.get<string>(CONFIG_KEYS.path) || "skillmd-lint").trim() || "skillmd-lint",

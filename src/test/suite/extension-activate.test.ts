@@ -93,6 +93,7 @@ interface MockApi {
   fireChange(event: unknown): void;
   fireClose(doc: unknown): void;
   fireActiveEditor(editor: unknown): void;
+  fireConfigChange(section?: string): void;
 }
 
 const mock = (vscode as unknown as { __mock: MockApi }).__mock;
@@ -298,8 +299,8 @@ describe("extension entry point", () => {
         ["skillmd-lint.fix", "skillmd-lint.lintWorkspace"]
       );
 
-      // statusBar + diagnostic collection + 4 event listeners + 2 commands
-      assert.equal(context.subscriptions.length, 8);
+      // statusBar + diagnostic collection + 5 event listeners + 2 commands
+      assert.equal(context.subscriptions.length, 9);
       for (const disposable of context.subscriptions) {
         assert.equal(typeof disposable.dispose, "function");
       }
@@ -440,6 +441,26 @@ describe("extension entry point", () => {
       assert.equal((collection().entries.get(doc.uri) ?? []).length, 2);
       assert.equal(statusBar().text, "skillmd-lint $(error) 1  $(warning) 1");
     }).timeout(10_000);
+
+
+    it("re-lints the active SKILL.md when the skillmd-lint settings change", async () => {
+      cli.writePlan({ default: findingsEntry() });
+      const doc = makeDoc(path.join(cli.dir, "SKILL.md"), FIXABLE_TEXT);
+      state().activeTextEditor = { document: doc };
+
+      runActivate();
+      await waitFor(() => collection().entries.has(doc.uri));
+      const before = cli.invocations().length;
+
+      mock.fireConfigChange("skillmd-lint");
+      await waitFor(() => cli.invocations().length > before);
+      const afterChange = cli.invocations().length;
+
+      // Unrelated settings must not trigger a re-lint.
+      mock.fireConfigChange("editor.fontSize");
+      await delay(200);
+      assert.equal(cli.invocations().length, afterChange);
+    });
 
     it("clears diagnostics and resets the status bar when a document closes", async () => {
       cli.writePlan({ default: findingsEntry() });
@@ -622,7 +643,7 @@ describe("extension entry point", () => {
       assert.equal(deactivate(), undefined);
 
       assert.equal(state().registeredCommands.size, 2);
-      assert.equal(context.subscriptions.length, 8);
+      assert.equal(context.subscriptions.length, 9);
       assert.equal(bar.disposed, false);
       assert.equal(diagnostics.disposed, false);
     });

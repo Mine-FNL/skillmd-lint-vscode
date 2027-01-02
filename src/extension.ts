@@ -41,6 +41,15 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
 
+  // Re-lint when the skillmd-lint settings change
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("skillmd-lint")) {
+        void refreshIfSkill(vscode.window.activeTextEditor?.document);
+      }
+    })
+  );
+
   // Lint on change (debounced) for SKILL.md only
   let changeTimer: NodeJS.Timeout | undefined;
   context.subscriptions.push(
